@@ -1,0 +1,69 @@
+# Practice profile: like default.yaml, but a private lobby with 1 impostor (for mogus.py practice).
+ldplayer_dir: C:\LDPlayer\LDPlayer14
+package: com.innersloth.spacemafia
+instances: [0, 1, 2, 3]
+host_index: 0
+
+launch:
+  stagger_seconds: 10      # 5 s crashed a VM on 2026-11-24
+  boot_timeout_seconds: 180
+  app_timeout_seconds: 60
+  retries: 1               # relaunch a crashed or stalled instance once
+  close_ads: true          # close LDPlayer's pop-up ad windows
+  # Android resolution (w, h, dpi); all instances must match for template matching.
+  # 1718x678 = exactly one quarter of a 3440x1440 monitor minus LDPlayer's frame, so the
+  # game fills a 2x2 grid with no black bars. Use [1600, 900, 240] for 16:9 monitors.
+  resolution: [1718, 678, 240]
+
+layout:                    # windows tiled on the primary monitor, in `instances` order
+  enabled: true            # tile automatically after launch
+  columns:                 # null = pick the grid with the largest game view (2x2 on 3440x1440)
+  gap: 0                   # pixels between windows
+  align: center            # left | center | right
+
+lobby:                     # created on host_index, joined by the other instances
+  game_type: classic       # classic | hide_n_seek
+  map: skeld               # skeld | mira | polus | airship | fungle
+  capacity: 15             # 4-15 (classic only)
+  tag: none                # none | beginner | intermediate | expert
+  public: false            # practice mode: only your own accounts may be in the lobby
+  mode: local              # TEMPORARY: testing uses LOCAL lobbies only (PLAY > LOCAL, your own network)
+  # Region and chat language come from the host account's own settings.
+
+# Applied to every instance after the lobby is up. Remove a line to leave that setting alone.
+# Values below are what all four accounts had on 2026-11-24.
+account:
+  controls: joystick       # joystick | touch
+  joystick_size: 50        # 0-100 (ignored with touch controls)
+  sfx_volume: 60           # 0-100
+  music_volume: 60         # 0-100
+  censor_chat: false
+  friend_invites: true     # Friend & Lobby Invites
+  colorblind_text: true
+  screen_shake: false
+
+# Per-instance changes on top of `account`, e.g. mute music on the three joiners:
+# overrides:
+#   1: { music_volume: 0 }
+#   2: { music_volume: 0 }
+#   3: { music_volume: 0 }
+
+# Host only (lobby > EDIT > Game Settings). Remove a line to leave that option alone.
+game_options:
+  impostors: 1             # 4 players allow only one
+  kill_cooldown: 15        # 10-60, steps of 2.5
+  impostor_vision: 2       # 0.25-5, steps of 0.25
+  kill_distance: short     # short | medium | long
+  player_speed: 1.5        # 0.5-3, steps of 0.25
+  crewmate_vision: 1.75    # 0.25-5, steps of 0.25
+  emergency_meetings: 1    # 0-9
+  emergency_cooldown: 15   # 0-60, steps of 5
+  discussion_time: 15      # 0-120, steps of 15
+  voting_time: 15          # 0-300, steps of 15
+  anonymous_votes: true
+  confirm_ejects: true
+  task_bar_updates: always # always | meetings | never
+  common_tasks: 1          # 0-2
+  long_tasks: 0            # 0-3
+  short_tasks: 1           # 0-5
+  visual_tasks: true

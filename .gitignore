@@ -1,0 +1,8 @@
+.venv/
+captures/
+logs/
+state/
+backups/
+__pycache__/
+.pytest_cache/
+*.pyc

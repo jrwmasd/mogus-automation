@@ -1,0 +1,10 @@
+﻿psutil
+pywin32
+pyyaml
+pydantic
+pytest
+pytest-xdist
+opencv-python
+numpy
+pytesseract
+ruamel.yaml

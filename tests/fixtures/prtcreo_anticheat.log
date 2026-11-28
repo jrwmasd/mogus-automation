@@ -1,0 +1,10 @@
+﻿11-24 22:37:52.618 I/Unity   ( 2316): [Data] > [DataManager] > [AbstractSaveData::TrySerializeAndEncrypt()] Encrypted PlayerBanData string successfully.
+
+
+11-24 22:38:26.077 I/Unity   ( 2316): Client joining game: -1924450009/SFTYDG useDtls: False
+11-24 22:38:41.194 E/Unity   ( 2316): Server > Client DC because Hacking: 
+11-24 22:39:13.581 I/Unity   ( 2316): Client joining game: -1924450009/SFTYDG useDtls: False
+11-24 22:39:28.741 E/Unity   ( 2316): Server > Client DC because Hacking: 
+11-24 22:39:29.593 I/Unity   ( 2316): [Data] > [DataManager] > [AbstractSaveData::TrySerializeAndEncrypt()] Encrypted PlayerBanData string successfully.
+
+
