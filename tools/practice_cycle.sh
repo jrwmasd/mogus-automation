@@ -19,7 +19,7 @@ mark() { echo "[time] $(awk "BEGIN{printf \"%6.1f\", $(date +%s.%N) - $T0}")s  $
 mark "start"
 # Reuse the running emulators. Only if the lobby can't be set up (e.g. "User is not logged in",
 # a frozen app) are they closed and started again, once.
-if ! $PY mogus.py run --profile profiles/practice.yaml --restart-if-low 2>&1 | grep -E "DONE|FINISHED|Lobby code|   - |^  ok |^  ERR "         | tee /dev/stderr | grep -q "^ DONE"; then
+if ! $PY mogus.py run --profile profiles/practice.yaml --restart-if-low 2>&1 | grep -E "DONE|FINISHED|Lobby code|   - |^  ok |^  ERR "         | awk '{ print; print > "/dev/stderr"; fflush() }' | grep -q "^ DONE"; then
     echo "lobby setup failed: restarting the emulators once"
     $PY mogus.py quit >/dev/null 2>&1; sleep 15
     $PY mogus.py run --profile profiles/practice.yaml 2>&1 | grep -E "DONE|FINISHED|Lobby code|   - "
@@ -36,7 +36,7 @@ SAB=reactor
 if [ "$1" = tasks ]; then
     $PY -u mogus.py practice --start > "$OUT" 2>&1 &
     sleep 3
-    SIM=$($PY -u tools/sim_impostor.py --no-meeting 2>&1 | tee /dev/stderr | grep "I am" | sed 's/.*I am //')
+    SIM=$($PY -u tools/sim_impostor.py --no-meeting 2>&1 | awk '{ print; print > "/dev/stderr"; fflush() }' | grep "I am" | sed 's/.*I am //')
     mark "roles known (match running)"
     sleep ${2:-75}
     $PY tools/leave_match.py
@@ -70,7 +70,7 @@ else
 fi
 $PY -u mogus.py practice --start > "$OUT" 2>&1 &
 sleep 3
-SIM=$($PY -u tools/sim_impostor.py $SIM_ARGS 2>&1 | tee /dev/stderr | grep "I am" | sed 's/.*I am //')
+SIM=$($PY -u tools/sim_impostor.py $SIM_ARGS 2>&1 | awk '{ print; print > "/dev/stderr"; fflush() }' | grep "I am" | sed 's/.*I am //')
 mark "roles known (match running)"
 sleep $PAUSE
 case "$SIM" in ises) I=0;; jrw) I=1;; prtcreo) I=2;; LDPlayer-3) I=3;; *) I=;; esac

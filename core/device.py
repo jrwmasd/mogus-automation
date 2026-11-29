@@ -38,9 +38,26 @@ class Device:
         return f"Device({self.index} {self.name} {self.serial})"
 
     # --- plumbing ------------------------------------------------------------
+    def _run(self, args, timeout: float):
+        return subprocess.run([self.adb_exe, "-s", self.serial, *args],
+                              capture_output=True, timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
     def _adb(self, *args: str, timeout: float = 20) -> bytes:
-        res = subprocess.run([self.adb_exe, "-s", self.serial, *args],
-                             capture_output=True, timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        try:
+            res = self._run(args, timeout)
+        except subprocess.TimeoutExpired:                # a hung adb: the same as offline
+            res = subprocess.CompletedProcess(args, 1, b"", b"timed out (offline?)")
+        if res.returncode != 0 and (b"offline" in res.stderr or b"not found" in res.stderr):
+            # adb now and then marks a running emulator "offline" (2026-11-28, mid-match):
+            # ask adb to reconnect it and try once more before giving up
+            log.warning("%s: adb says offline; reconnecting", self)
+            try:
+                subprocess.run([self.adb_exe, "reconnect", "offline"], capture_output=True, timeout=15,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                time.sleep(2)
+                res = self._run(args, timeout)
+            except subprocess.TimeoutExpired:
+                raise DeviceError(f"{self}: adb {' '.join(args)} timed out, even after reconnecting") from None
         if res.returncode != 0:
             raise DeviceError(f"{self}: adb {' '.join(args)} failed: "
                               f"{res.stderr.decode(errors='replace').strip()}")

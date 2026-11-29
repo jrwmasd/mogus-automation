@@ -104,6 +104,17 @@ def probe(dev: Device, out: Path, done: dict, lock: threading.Lock, deadline: fl
                     ok = solve_one(dev, ln["room"], ln["task"]) and \
                         (dev.serial, ln["task"]) not in tasks.WAIT_UNTIL
                     k = f"{k} (step 2)"
+                if ok and ln["task"] == "Fuel Engines" and ln["room"] == "Storage":
+                    # the fuel can is full: the next steps are at the engines, in this same game
+                    time.sleep(1.0)
+                    for nxt in [l for l in tasks.read_tasks(dev.screenshot())
+                                if l["task"] == "Fuel Engines" and l["room"] != "Storage" and l["state"] != "done"]:
+                        ok2 = solve_one(dev, nxt["room"], "Fuel Engines")
+                        with lock:
+                            RESULTS.append((dev.name, "Fuel Engines (engine)", nxt["room"], ok2))
+                            log.info("%s: SOLVE Fuel Engines (engine) in %s: %s", dev.name, nxt["room"],
+                                     "done" if ok2 else "FAILED")
+                        break
                 with lock:
                     RESULTS.append((dev.name, k, ln["room"], ok))
                     log.info("%s: SOLVE %s in %s: %s", dev.name, k, ln["room"], "done" if ok else "FAILED")

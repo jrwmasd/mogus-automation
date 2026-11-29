@@ -595,7 +595,7 @@ def solve_inspect(dev) -> bool:
 CAL_RINGS = ((700, 165), (700, 335), (700, 505))
 CAL_BUTTONS = ((1030, 195), (1030, 365), (1030, 525))
 CAL_R = 72
-CAL_TARGET = 0.0           # radians: the notch pointing right, at the wire's plug
+CAL_TARGET = 0.21          # radians: the notch at the wire's plug (a hit locks there exactly, 2026-11-29)
 CAL_LAG = 0.18             # s between a screenshot and the tap landing
 
 
@@ -687,9 +687,10 @@ def _stop_ring(dev, ring, button) -> bool:
                  dev, ring, lag, w, "still" if still else "NOT", err)
         if still and abs(err) < CAL_DONE_RAD:
             return True
-        if still:                                       # stopped off the wire: learn the lag
-            lag = float(np.clip(lag + err / w, 0.0, 0.6))
-            _cal_lag[dev.serial] = lag
+        if still and abs(err) < 1.0:                    # a near miss: learn the lag from it (a ring
+            lag = float(np.clip(lag + err / w, 0.0, 0.6))   # far off is the game resetting it to rest
+            _cal_lag[dev.serial] = lag                  # at ~pi, which says nothing about timing)
+        if still:
             time.sleep(0.6)                              # the game sets it spinning again
     return False
 

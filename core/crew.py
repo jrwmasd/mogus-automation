@@ -83,6 +83,7 @@ class Practice:
     missing_since: float | None = None             # when the active sabotage was last not seen
     told_collapsed: bool = False                   # said once that your task list is folded
     last_glance: dict[int, float] = field(default_factory=dict)   # bot -> when it last looked for bodies
+    claims: dict[int, tuple[int, int]] = field(default_factory=dict)  # bot -> task console it's heading for
     reported_at: float = 0.0                       # when a bot last pressed REPORT
     unverified: bool = False                       # started mid-match (`practice --now`): nobody
                                                    # has counted the players yet; the first
@@ -251,16 +252,25 @@ class Practice:
         todo = [t for t in todo if t["room"] in spots]   # a marker there: also rules out an OCR
         if not todo:                                     # slip ("Upper" read as "Lower" Engine)
             return False                                 # (map left open: wander uses it next)
-        t = min(todo, key=lambda t: _dist(walk.ROOMS[t["room"]], me))     # the nearest first
+        taken = {sp for i, sp in self.claims.items() if i != d.index}
+        # the nearest first, but not a console another bot is already heading for (two at one
+        # panel get in each other's way: 2026-11-28, Admin's wiring)
+        t = min(todo, key=lambda t: (any(_dist(spots[t["room"]], sp) < 12 for sp in taken), _dist(walk.ROOMS[t["room"]], me)))
+        self.claims[d.index] = spots[t["room"]]
         key, t0 = (t["room"], t["task"]), time.monotonic()
         tasks.LAST_FAIL.pop(d.serial, None)
-        done = tasks.do_task(d, t["room"], keep_going=lambda: not self.stop.is_set()
-                             and not walk.PAUSED.is_set() and ai_switch.enabled(d.index)
-                             and d.index not in self.jobs and not self.glance(d),
-                             spot=spots.get(t["room"]))
+        try:
+            done = tasks.do_task(d, t["room"], keep_going=lambda: not self.stop.is_set()
+                                 and not walk.PAUSED.is_set() and ai_switch.enabled(d.index)
+                                 and d.index not in self.jobs and not self.glance(d),
+                                 spot=spots.get(t["room"]))
+        finally:
+            self.claims.pop(d.index, None)               # free the console even if it went wrong
         walk.close_map(d)
         if done:
-            self.note(f"{d.name}: did {t['room']}: {t['task']} in {time.monotonic() - t0:.1f}s")
+            # the task actually solved: a room can have two (Electrical: Fix Wiring and Calibrate)
+            self.note(f"{d.name}: did {t['room']}: {done if isinstance(done, str) else t['task']} "
+                      f"in {time.monotonic() - t0:.1f}s")
         elif not (self.stop.is_set() or walk.PAUSED.is_set() or d.index in self.jobs
                   or not ai_switch.enabled(d.index)
                   # the map closed under it: a meeting starting, not the task's fault

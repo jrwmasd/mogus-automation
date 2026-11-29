@@ -136,8 +136,10 @@ FURNITURE = [
     (411, 455, 445, 533),       # ... and its align console
     (656, 434, 724, 464),       # Electrical: the row of cabinets across the middle (the way between
                                 # its top and bottom halves is to their right; game views 2026-11-26)
-    (690, 518, 760, 552),       # Electrical's bottom wall right of its only doorway (x 658-690): the
-                                # map leaves a second opening there (game views 2026-11-27)
+    (690, 516, 760, 524),       # Electrical's bottom wall right of its only doorway (x 658-690): the
+                                # map leaves a second opening there (game views 2026-11-27). Only the
+                                # wall: the hallway below starts at y ~526 (bots stood at y 528-531
+                                # and found "no route", 2026-11-28)
     (745, 434, 790, 470),       # Electrical's east wall runs diagonally from (754, 434) down to
     (730, 470, 790, 495),       # (712, 517); the map has floor east of it (bots stuck at the
     (715, 495, 790, 518),       # cabinets and in the doorway, 2026-11-27)

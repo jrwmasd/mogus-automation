@@ -104,8 +104,11 @@ def shut_doors(imp: Device, deadline: float, every: float = 20.0) -> None:
 def leave_local_match(devs: list[Device], host_index: int) -> None:
     host = next(d for d in devs if d.index == host_index)
     for d in [d for d in devs if d is not host] + [host]:          # the host last
-        walk.close_map(d)
-        d.tap(1573, 52); time.sleep(1.0); d.tap(858, 545); time.sleep(0.5)
+        try:                                     # one emulator dropping off adb mustn't keep
+            walk.close_map(d)                    # the others in the match
+            d.tap(1573, 52); time.sleep(1.0); d.tap(858, 545); time.sleep(0.5)
+        except Exception as e:                   # noqa: BLE001
+            print(f"{d.name}: couldn't leave ({e})", flush=True)
 
 
 def route_length(a, b) -> float:
