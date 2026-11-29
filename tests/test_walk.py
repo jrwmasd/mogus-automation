@@ -229,3 +229,11 @@ def test_icon_found_when_it_reads_darker_over_a_room_edge():
     assert walk.own_position(img, (179, 79, 199)) == (728, 514)        # prtcreo's pink, reads (142,60,142)
     assert not walk.same_colour((74, 74, 61), (179, 79, 199))          # a grey map detail
     assert not walk.same_colour((122, 120, 214), (179, 79, 199))       # the red alarm tint
+
+
+def test_blocks_that_cut_the_start_off_give_no_route():
+    """MedBay with its only door blocked: no route (the walk then drops the blocks), never one
+    that starts across the wall in Electrical (a bot pushed into the wall for 30 s, 2026-11-28)."""
+    assert walk.plan_route((682, 263), (675, 476), blocked=[(670, 195), (690, 195)]) == []
+    plain = walk.plan_route((682, 263), (675, 476))
+    assert plain and plain[1][1] < 263                  # out through the door, north first

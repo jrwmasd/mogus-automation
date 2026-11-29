@@ -117,7 +117,13 @@ FURNITURE = [
                                 # keypad's pocket (x 1078+), which is entered and left from below
     (940, 340, 968, 369),       # Admin's west doorway is only y 369-395 (game view 2026-11-26;
     (940, 396, 968, 470),       # the map draws it 347-402): wall above and below it
-    (993, 416, 1056, 443),      # Admin: the map table (measured from a game view 2026-11-26: the
+    (919, 340, 940, 369),       # the corner where Cafeteria's south hallway (x 879-919) opens east
+                                # to Admin's corridor (y 369-395): the map has floor above that
+                                # corridor; bots cut through it and stalled on the corner ~1 s
+                                # (walk score trace, 2026-11-28)
+    (993, 404, 1066, 443),      # Admin: the map table, with the card reader on its east end to x 1066;
+                                # its top is at y ~398-404 in two game views (2026-11-27/28; bots
+                                # stuck at y 396-410 above it) (earlier measured 2026-11-26: the
                                 # walkway above it is y 385-415, and there's room on all its sides)
     (628, 207, 660, 290),       # MedBay: beds and counters along the left wall
     (711, 207, 742, 290),       # MedBay: beds and counters along the right (walkway x 661-710)
@@ -130,6 +136,11 @@ FURNITURE = [
     (411, 455, 445, 533),       # ... and its align console
     (656, 434, 724, 464),       # Electrical: the row of cabinets across the middle (the way between
                                 # its top and bottom halves is to their right; game views 2026-11-26)
+    (690, 518, 760, 552),       # Electrical's bottom wall right of its only doorway (x 658-690): the
+                                # map leaves a second opening there (game views 2026-11-27)
+    (745, 434, 790, 470),       # Electrical's east wall runs diagonally from (754, 434) down to
+    (730, 470, 790, 495),       # (712, 517); the map has floor east of it (bots stuck at the
+    (715, 495, 790, 518),       # cabinets and in the doorway, 2026-11-27)
     (813, 455, 911, 535),       # Storage: the crate pile in the middle (an L: wide at the top ...
     (858, 535, 911, 577),       # ... narrow at the bottom; routes squeezed between the old
 ]                               # STATIC_BLOCKS circles and bots circled in it, 2026-11-26)
@@ -492,10 +503,13 @@ DOORS: list[tuple[int, int]] = [(430, 338),   # in front of Reactor's doorway (s
                                (1160, 232),  # the passage south of Weapons (x 1138-1183): bots
                                              # hugged its west wall (3 bumps, 2026-11-26)
                                (960, 382),   # Admin's west doorway (y 369-395): bots hit the wall below it
+                               (1086, 392),  # out of the O2 keypad pocket in Admin (x 1072-1093): straight
+                                             # down first, not diagonally into the chairs (2026-11-28)
+                               (674, 536),   # Electrical's doorway (x 658-690): bots caught its right edge
                                (1050, 534)]  # the passage down into Communications (x 1032-1068 from
                                              # y 530): bots caught its corners (7 bumps, 2026-11-26)
 DOOR_RADIUS = 24
-DOOR_THROUGH = {(484, 335): 10, (960, 382): 18, (1050, 534): 12}   # doorways to get this close to (px) before turning off: a
+DOOR_THROUGH = {(484, 335): 10, (960, 382): 10, (1050, 534): 12, (674, 536): 10, (1086, 392): 8}   # doorways to get this close to (px) before turning off: a
                                   # four-way junction is turned in its middle (else DOOR_RADIUS)
 DOOR_SLOW_PX = 40          # ease off the stick this close to a tight doorway
 BRAKE_ANGLE = 50           # deg: a turn sharper than this, at speed, eases off the stick
@@ -533,6 +547,20 @@ def in_sight(a: tuple[int, int], b: tuple[int, int]) -> bool:
     return True
 
 
+@lru_cache(maxsize=1)
+def _wall_dist() -> np.ndarray:
+    return cv2.distanceTransform(walkable().astype(np.uint8), cv2.DIST_L2, 3)
+
+
+def wall_distance(p: tuple[int, int]) -> float:
+    """Map px from p to the nearest wall or piece of furniture."""
+    d = _wall_dist()
+    x, y = int(p[0]), int(p[1])
+    if 0 <= y < d.shape[0] and 0 <= x < d.shape[1]:
+        return float(d[y, x])
+    return 0.0
+
+
 def sharp_turn(vel, want, min_speed: float = 25.0, angle: float | None = None) -> bool:
     """Moving at speed in a direction more than `angle` (default BRAKE_ANGLE) away from where we
     now want to go. At a tight doorway a gentler turn (35 deg) already counts."""
@@ -551,7 +579,8 @@ def furthest_in_sight(pos: tuple[int, int], route: list[tuple[int, int]]) -> tup
         if math.dist(q, pos) > SIGHT_MAX or not in_sight(pos, q):
             break
         best = q
-        door = next((dr for dr in DOORS if math.dist(q, dr) < DOOR_RADIUS), None)
+        door = next((dr for dr in (DOORS if FORCE_ALL_DOORS else DOOR_THROUGH)
+                     if math.dist(q, dr) < DOOR_RADIUS), None)
         if door is not None and math.dist(pos, door) > DOOR_THROUGH.get(door, DOOR_RADIUS):
             return door                      # line up with the doorway first
     return best
@@ -614,11 +643,20 @@ def plan_route(start: tuple[int, int], goal: tuple[int, int], step_px: int = 45,
             return []
     d, step = _field(t, frozenset(blocked or ()))
     s = (start[0] // GRID, start[1] // GRID)
-    if not (0 <= s[0] < w and 0 <= s[1] < h) or not np.isfinite(d[s[1], s[0]]):
-        ys, xs = np.nonzero(np.isfinite(d))        # start off the floor or inside a blocked spot:
-        if len(xs) == 0:                           # from the nearest cell that has a way there
+    inside = 0 <= s[0] < w and 0 <= s[1] < h
+    if not inside or not np.isfinite(d[s[1], s[0]]):
+        # On real floor but with no way to the goal: the blocked spots cut this area off (MedBay
+        # with its door blocked). No route: the caller then walks without the blocks. (Starting
+        # from the nearest cell that has a way sent a bot into MedBay's wall toward Electrical,
+        # 30 s, 2026-11-28.)
+        if inside and small[s[1], s[0]] and blocked:
+            return []
+        ys, xs = np.nonzero(np.isfinite(d))        # icon read just off the floor: from the
+        if len(xs) == 0:                           # nearest cell that has a way there, if close
             return []
         k = int(np.argmin((xs - s[0]) ** 2 + (ys - s[1]) ** 2))
+        if (xs[k] - s[0]) ** 2 + (ys[k] - s[1]) ** 2 > 3 ** 2:
+            return []
         s = (int(xs[k]), int(ys[k]))
     cells = [s]
     x, y = s
@@ -761,6 +799,13 @@ def stick_for(dev: Device) -> Stick:
         return s
 
 
+def release(dev: Device) -> None:
+    """Let go of this device's joystick, if it has one going (its walk sees the meeting next)."""
+    st = _STICKS.get(getattr(dev, "serial", None))
+    if st is not None:
+        st.release()
+
+
 def release_all(pause: bool = False) -> None:
     """Lift every held joystick (a meeting, the end of a match, Ctrl+C). pause=True also keeps
     them up until resume() (walk loops racing the meeting can't press again)."""
@@ -882,6 +927,15 @@ def walk_to(dev: Device, goal: tuple[int, int] | str, keep_going=lambda: True,
 STUCK_WINDOW = 0.9          # s: moved less than STUCK_PX over this long = bumped into something
 STUCK_PX = 5
 SIDESTEP_SECONDS = 0.45
+PREDICT_AHEAD = os.environ.get("MOGUS_PREDICT_AHEAD", "1") != "0"   # steer from where it will be
+VEL_WINDOW = float(os.environ.get("MOGUS_VEL_WINDOW", "0.45"))   # s of positions the velocity is taken over (was 0.8)
+FORCE_ALL_DOORS = os.environ.get("MOGUS_FORCE_ALL_DOORS", "0") != "0"   # aim at every DOORS
+                            # point first (until 2026-11-28); now only the tight ones (DOOR_THROUGH):
+                            # three wide junction points 20 px apart below Cafeteria made the
+                            # target flip and the walk zigzag for ~2 s (walk score trace)
+NARROW_PX = float(os.environ.get("MOGUS_NARROW_PX", "0"))               # closer than this to a wall (furniture included) counts as a narrow place
+BRAKE_ON_TURNS = os.environ.get("MOGUS_BRAKE_ON_TURNS", "0") != "0"       # ease off at every sharp turn (was always on until 2026-11-28)
+TRACE: list | None = None   # tools/walk_score.py: (s, position, steering at, eased off, velocity) per loop
 LAG_EXTRA = 0.12            # s from a steer() call until the game sees the stick move
 BLOCK_DETOUR = 1.5          # avoiding learned obstacles may lengthen a route this much, no more
 PROGRESS_PX = 25            # net movement that counts as getting somewhere
@@ -1091,9 +1145,9 @@ def _walk(dev, stick, goal, keep_going, step_seconds, arrive_px, timeout, events
         route_left = len(route) * GRID
         # The frame is a few tenths of a second old by the time the stick turns: steer from where
         # the character will be by then (current velocity x that delay), or it overshoots doors.
-        recent = [(t, p) for t, p in history if now - t <= 0.8]
+        recent = [(t, p) for t, p in history if now - t <= VEL_WINDOW]
         vel = None
-        if stick.held and len(recent) >= 2 and recent[-1][0] - recent[0][0] > 0.2:
+        if PREDICT_AHEAD and stick.held and len(recent) >= 2 and recent[-1][0] - recent[0][0] > 0.2:
             (t0, p0), (t1, p1) = recent[0], recent[-1]
             lag = time.monotonic() - shot_at + LAG_EXTRA
             vx, vy = (p1[0] - p0[0]) / (t1 - t0), (p1[1] - p0[1]) / (t1 - t0)
@@ -1138,8 +1192,21 @@ def _walk(dev, stick, goal, keep_going, step_seconds, arrive_px, timeout, events
             continue
         # ease off instead of overshooting: the last stretch to a console (a point, not a room),
         # a tight doorway, and any sharp turn while moving fast (worse at 1.5x player speed)
-        slow = (room is None and math.dist(pos, goal) < APPROACH_PX)             or (any(math.dist(pos, dr) < DOOR_SLOW_PX for dr in DOORS) and sharp_turn(vel, (dx, dy), 0, 35))             or sharp_turn(vel, (dx, dy))
+        # (Not at every turn: characters have no momentum, turning is instant, and easing off at
+        # each change of direction left walks at 40% power over half the time: walk score 52,
+        # tools/walk_score.py 2026-11-28. Overshoot comes from lag, which steering from where
+        # the character will be already allows for.)
+        tight_door = any(math.dist(pos, dr) < DOOR_SLOW_PX for dr in DOOR_THROUGH)   # wide ones: no
+        # a turn in a narrow place (Admin's walkway between the chairs and the table, ~18 px):
+        # at full power the lag carries it onto the table's corner (walk score traces, 2026-11-28)
+        narrow = wall_distance(pos) < NARROW_PX
+        slow = (room is None and math.dist(pos, goal) < APPROACH_PX) \
+            or (tight_door and sharp_turn(vel, (dx, dy), 0, 35)) \
+            or (narrow and sharp_turn(vel, (dx, dy), 0, 30)) \
+            or (BRAKE_ON_TURNS and sharp_turn(vel, (dx, dy)))
         stick.steer(dx, dy, fast=fast, power=APPROACH_POWER if slow else 1.0)
+        if TRACE is not None:
+            TRACE.append((round(now - t_start, 3), pos, nxt, bool(slow), vel))
     stick.release()
     _save_debug(dev, frames, "timeout")
     return WalkResult(False, last, "timed out", trail)

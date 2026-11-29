@@ -20,6 +20,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import os
 import logging
 import re
 import subprocess
@@ -810,6 +811,8 @@ def main() -> int:
     ap.add_argument("--instance", type=int, help="capture: which emulator to read (default: the host)")
     ap.add_argument("--no-app", action="store_true", help="boot instances but don't start Among Us")
     ap.add_argument("--start", action="store_true", help="practice: tap START on the host for you")
+    ap.add_argument("--no-report", action="store_true",
+                    help="practice: the bots don't report bodies (also the control window's checkbox)")
     ap.add_argument("--now", action="store_true",
                     help="practice: take over a match that's already running (only your accounts in it)")
     ap.add_argument("--restart-if-low", action="store_true",
@@ -849,6 +852,8 @@ def main() -> int:
         import overlay
         return overlay.main()
     if cmd == "practice":
+        if args.no_report:
+            os.environ["MOGUS_REPORT_BODIES"] = "0"
         start_overlay()
         if args.now:
             return run_practice_now(ld, profile)

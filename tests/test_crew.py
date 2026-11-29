@@ -104,3 +104,46 @@ def test_unchecked_match_is_checked_by_a_meeting_with_only_our_accounts():
     pr.follow_vote()
     assert not pr.stop.is_set() and not pr.unverified
     assert all(b.taps[-1] == SKIP_CONFIRM for b in bots)
+
+
+# --- reporting bodies -------------------------------------------------------------------------
+FIXM = Path(__file__).parent / "fixtures" / "match"
+
+
+def test_report_lit_only_with_a_body_in_sight():
+    assert crew.report_lit(cv2.imread(str(FIXM / "report_lit_body.png")))
+    assert not crew.report_lit(cv2.imread(str(FIXM / "report_dim_table.png")))   # body behind a table
+    assert not crew.report_lit(cv2.imread(str(FIXM / "report_dim_dark.png")))    # dim on a dark floor
+
+
+def test_a_bot_reports_once_and_others_stay_quiet():
+    lit = cv2.imread(str(FIXM / "report_lit_body.png"))
+    pr, human, bots = make([PLAY], [lit])
+    assert pr.report_if_body(bots[0], lit)
+    assert bots[0].taps == [crew.REPORT_BUTTON]
+    assert not pr.report_if_body(bots[1], lit)          # the meeting is already starting
+    assert bots[1].taps == []
+    assert any("found a body and reported it" in e for e in pr.events)
+
+
+def test_ghosts_and_your_accounts_never_report():
+    lit = cv2.imread(str(FIXM / "report_lit_body.png"))
+    pr, human, bots = make([PLAY], [lit])
+    pr.dead.add(bots[0].index)
+    assert not pr.report_if_body(bots[0], lit)
+    assert not pr.report_if_body(human, lit)            # the Impostor account is yours
+
+
+def test_report_toggle(monkeypatch):
+    """Switched off (control window checkbox / --no-report): no reports and no glances."""
+    from core import options
+    lit = cv2.imread(str(FIXM / "report_lit_body.png"))
+    pr, human, bots = make([PLAY], [lit])
+    options.put("report_bodies", False)
+    assert not options.get("report_bodies")
+    assert not pr.report_if_body(bots[0], lit) and bots[0].taps == []
+    assert not pr.glance(bots[0])
+    options.put("report_bodies", True)
+    assert pr.report_if_body(bots[0], lit)
+    monkeypatch.setenv("MOGUS_REPORT_BODIES", "0")          # the environment wins
+    assert not options.get("report_bodies")

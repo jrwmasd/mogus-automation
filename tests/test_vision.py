@@ -68,9 +68,13 @@ EXPECTED = {
     "meeting_title": set(),
     "meeting_skip": set(),
     "hud_use": set(),
+    "hud_report_lit": set(),  # lit REPORT (a body in sight); checked in test_crew.py with its own threshold
     # task mini-games (in-match); checked on tests/fixtures/tasks in test_tasks.py
     **{t: set() for t in ("task_download", "task_upload", "task_data_frame", "task_divert",
-                          "task_align", "task_accept_power", "task_swipe", "task_wiring")},
+                          "task_align", "task_accept_power", "task_swipe", "task_wiring",
+                          "task_manifolds", "task_shields", "task_steering", "task_lever",
+                          "task_scan", "task_fuel", "task_chart", "task_vent", "task_calibrate",
+                          "task_o2filter", "task_asteroids", "task_inspect", "task_reactor")},
     "enter_header": {"1_enter_code", "1_code_typed", "3_enter_full"},
     "enter_join_disabled": {"1_enter_code", "3_enter_full"},      # no code yet / lobby full
     "enter_join": {"1_code_typed"},

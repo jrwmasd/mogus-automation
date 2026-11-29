@@ -16,7 +16,13 @@ def shot(name):
 # which task screen each screenshot shows: its template must match there and nowhere else
 OPEN = {"download_open": "task_download", "upload_open": "task_upload", "divert_open": "task_divert",
         "align_open": "task_align", "accept_open": "task_accept_power", "swipe_open": "task_swipe",
-        "wiring_open": "task_wiring"}
+        "wiring_open": "task_wiring", "manifolds_open": "task_manifolds", "shields_open": "task_shields",
+        "steering_open": "task_steering", "garbage_open": "task_lever", "chute_open": "task_lever",
+        "scan_open": "task_scan", "fuel_open": "task_fuel", "chart_open": "task_chart",
+        "vent_open": "task_vent", "clean_vent_list": "task_vent", "calibrate_open": "task_calibrate",
+        "o2filter_open": "task_o2filter", "asteroids_open": "task_asteroids",
+        "asteroids_open_2": "task_asteroids", "inspect_open": "task_inspect",
+        "reactor_open": "task_reactor", "reactor_flash": "task_reactor"}
 
 
 @pytest.mark.parametrize("screen", sorted(p.stem for p in FIX.glob("*.png")))
@@ -55,7 +61,7 @@ def test_solver_names():
     assert tasks.solver_for("Divert Power to Security")[0] == "task_divert"
     assert tasks.solver_for("Accept Diverted Power")[0] == "task_accept_power"
     assert tasks.supported("Fix Wiring")
-    assert not tasks.supported("Clear Asteroids")
+    assert tasks.supported("Clear Asteroids") and not tasks.supported("Buy Beverage")
 
 
 def test_read_tasks_on_a_bright_background():
@@ -81,11 +87,47 @@ def test_stand_point():
     assert tasks.stand_point((722, 392)) == (768, 400)
     assert tasks.stand_point((699, 385)) == (768, 400)        # seen with Divert Power also listed
     from core import walk
-    assert tasks.stand_point((1065, 417)) == walk.on_floor((1065, 417))
+    assert tasks.stand_point((1065, 417)) == (1082, 424)       # Admin's card reader: east of the table
+    assert tasks.stand_point((1157, 540)) == walk.on_floor((1157, 540))
 
 
 def test_clean_vent_is_not_mistaken_for_wiring():
     """"Electrical: Clean Vent" (no solver) was once snapped to "Electrical: Fix Wiring"."""
     lines = [(t["room"], t["task"]) for t in tasks.read_tasks(shot("clean_vent_list"))]
     assert ("Electrical", "Clean Vent") in lines and ("Electrical", "Fix Wiring") not in lines
-    assert not tasks.supported("Clean Vent")
+    assert tasks.supported("Clean Vent")             # has its own solver now
+
+
+def test_manifold_order():
+    """Buttons 1..10 on the captured panel: 1 3 6 7 4 / 9 2 10 5 8."""
+    xs, ys = (666, 762, 858, 954, 1050), (290, 388)
+    layout = [1, 3, 6, 7, 4, 9, 2, 10, 5, 8]
+    cells = [(x, y) for y in ys for x in xs]
+    want = [cells[layout.index(n)] for n in range(1, 11)]
+    assert tasks.manifold_order(shot("manifolds_open")) == want
+
+
+def test_red_hexes():
+    assert tasks.red_hexes(shot("shields_open")) == [(985, 258), (858, 338), (998, 420)]
+
+
+def test_steering_target():
+    x, y = tasks.steering_target(shot("steering_open"))
+    assert abs(x - 951) < 6 and abs(y - 197) < 6
+
+
+def test_new_solvers_are_listed():
+    for t in ("Unlock Manifolds", "Prime Shields", "Stabilize Steering", "Empty Garbage", "Empty Chute",
+              "Submit Scan", "Fuel Engines"):
+        assert tasks.supported(t)
+
+
+def test_harder_task_readers():
+    assert tasks.chart_points(shot("chart_open")) == [(610, 297), (735, 409), (858, 270), (982, 460), (1105, 277)]
+    assert len(tasks.leaves(shot("o2filter_open"))) >= 4
+    angles = [tasks.ring_angle(shot("calibrate_open"), c) for c in tasks.CAL_RINGS]
+    assert all(a is not None for a in angles)
+    assert abs(angles[0] - (-1.8)) < 0.3                    # ring 1's notch near the top
+    assert tasks.reactor_lit(shot("reactor_flash")) == 6     # bottom-left square flashing
+    assert tasks.reactor_lit(shot("reactor_open")) is None
+    assert tasks._start_lit(shot("inspect_open")) and tasks.odd_tube(shot("inspect_open")) is None

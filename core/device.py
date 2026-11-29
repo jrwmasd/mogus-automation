@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import subprocess
+import os
 import time
 from datetime import datetime
 from pathlib import Path
@@ -17,6 +18,7 @@ import numpy as np
 log = logging.getLogger(__name__)
 
 ADB_PORT_BASE = 5554      # LDPlayer instance N listens as emulator-(5554 + 2N)
+RAW_SCREENSHOTS = os.environ.get("MOGUS_PNG_SCREENSHOTS", "0") == "0"   # raw pixels (faster) unless set
 
 
 class DeviceError(RuntimeError):
@@ -51,7 +53,21 @@ class Device:
     def screenshot(self) -> np.ndarray:
         """Current screen as a BGR image (height x width x 3).
 
-        adb now and then hands back a cut-off PNG; that is retried a few times."""
+        adb now and then hands back a cut-off PNG; that is retried a few times.
+        Raw pixels first (no PNG encoding on the emulator: 0.12 s instead of 0.21 s, the same
+        image; 2026-11-28), PNG if the raw data doesn't add up."""
+        if RAW_SCREENSHOTS:
+            try:
+                raw = self._adb("exec-out", "screencap", timeout=15)
+                w, h = (int(v) for v in np.frombuffer(raw[:8], np.uint32))
+                off = len(raw) - w * h * 4
+                if 0 < w < 10000 and 0 < h < 10000 and off in (12, 16):
+                    rgba = np.frombuffer(raw, np.uint8, offset=off).reshape(h, w, 4)
+                    img = np.ascontiguousarray(rgba[..., 2::-1])
+                    self.last_frame, self.last_frame_at = img, time.monotonic()
+                    return img
+            except (ValueError, DeviceError):
+                pass
         for _ in range(3):
             png = self._adb("exec-out", "screencap", "-p", timeout=15)
             img = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)

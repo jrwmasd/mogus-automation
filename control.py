@@ -17,7 +17,7 @@ from tkinter import messagebox, ttk
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
-from core import ai_switch                          # noqa: E402
+from core import ai_switch, options                 # noqa: E402
 from core.launcher import memory_low, memory_summary  # noqa: E402
 from core.ldconsole import LDConsole                # noqa: E402
 from core.profile import load_profile               # noqa: E402
@@ -121,6 +121,11 @@ class App:
             self.cards[idx] = (name, state, ai)
         ttk.Label(top, text="Click AI ON / OFF to take an account over yourself during a practice match.",
                   foreground="#777").pack(anchor="w", pady=(4, 0))
+        self.report_bodies = tk.BooleanVar(value=options.get("report_bodies"))
+        ttk.Checkbutton(top, text="Bots report bodies (practice; takes effect at once, even mid-match)",
+                        variable=self.report_bodies,
+                        command=lambda: options.put("report_bodies", self.report_bodies.get())
+                        ).pack(anchor="w", pady=(4, 0))
         self.memory = tk.StringVar(value="")
         self.memory_label = ttk.Label(top, textvariable=self.memory, foreground="#777")
         self.memory_label.pack(anchor="w")

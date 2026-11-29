@@ -15,3 +15,12 @@ def _private_ai_switches(tmp_path, monkeypatch):
     from core import ai_switch
     monkeypatch.setattr(ai_switch, "STATE", tmp_path / "ai_enabled.json")
     monkeypatch.setattr(ai_switch, "AUTO", tmp_path / "ai_auto_off.json")
+
+
+@pytest.fixture(autouse=True)
+def _private_practice_options(tmp_path, monkeypatch):
+    """Tests use their own practice options (defaults), never state/practice_options.json."""
+    from core import options
+    monkeypatch.setattr(options, "PATH", tmp_path / "practice_options.json")
+    monkeypatch.delenv("MOGUS_REPORT_BODIES", raising=False)
+    options._cache["at"] = 0.0

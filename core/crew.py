@@ -19,7 +19,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 
-from . import ai_switch, sabotage, tasks, vision, walk
+from . import ai_switch, options, sabotage, tasks, vision, walk
 from .device import Device
 from .practice import (cast_vote, impostor_signs, in_normal_play, lobby_gate, meeting_gate,
                        panel_signature, pending_choice, role_from_reveal, role_in_play, vote_panels)
@@ -40,6 +40,22 @@ def _dist(a, b) -> float:
 
 
 TASK_PAUSE = tuple(float(x) for x in os.environ.get("MOGUS_TASK_PAUSE", "3,8").split(","))
+# Reporting bodies: REPORT lights up when a body is in sight (~300 screen px). It's hidden while
+# the map is open, and bots walk with the map open: so they glance (close the map, look, open it
+# again: ~1 s) every BODY_GLANCE_S of walking, and look at every stop with the map closed.
+REPORT_BUTTON = (1513, 600)
+REPORT_LIT_MIN = 0.92        # template score: lit >= 0.96, dim <= 0.86 (measured 2026-11-27)
+BODY_GLANCE_S = float(os.environ.get("MOGUS_BODY_GLANCE", "8"))
+REPORT_QUIET_S = 12.0        # after one bot reports, the others don't (the meeting is starting)
+
+
+def report_lit(img) -> bool:
+    """REPORT is lit: a body is in sight."""
+    import cv2
+    t = vision.load_template("hud_report_lit")
+    return float(cv2.matchTemplate(img[500:678, 1400:1640], t, cv2.TM_CCOEFF_NORMED).max()) >= REPORT_LIT_MIN
+
+
 PROCEED_AFTER_S = 5.0      # Voting Results: give you this long to read it before the AI proceeds
 
 
@@ -66,6 +82,8 @@ class Practice:
     lock: threading.Lock = field(default_factory=threading.Lock)
     missing_since: float | None = None             # when the active sabotage was last not seen
     told_collapsed: bool = False                   # said once that your task list is folded
+    last_glance: dict[int, float] = field(default_factory=dict)   # bot -> when it last looked for bodies
+    reported_at: float = 0.0                       # when a bot last pressed REPORT
     unverified: bool = False                       # started mid-match (`practice --now`): nobody
                                                    # has counted the players yet; the first
                                                    # meeting must show only our accounts
@@ -141,6 +159,8 @@ class Practice:
             if not (in_normal_play(img) or walk.map_is_open(img)):
                 time.sleep(0.5)
                 continue
+            if not walk.map_is_open(img) and self.report_if_body(d, img):
+                continue                                 # a meeting is starting
             if sabotage.tasks_collapsed(img):            # sabotage lines are only on the open list
                 d.tap(*sabotage.TASKS_TAB)
                 self.note(f"{d.name}: its task list was folded away; opened it again")
@@ -177,7 +197,7 @@ class Practice:
             # the walk itself stops (and a sabotage job interrupts it) when the map won't stay open (meeting, match over)
             res = walk.walk_to(d, goal, keep_going=lambda: not self.stop.is_set()
                                and not walk.PAUSED.is_set() and ai_switch.enabled(d.index)
-                               and d.index not in self.jobs)
+                               and d.index not in self.jobs and not self.glance(d))
             if res.position:
                 self.positions[d.index] = res.position
             trail = "" if res.reached or not res.trail else                 f" (trail: {' '.join(f'{x},{y}' for x, y in res.trail[-6:])})"
@@ -209,8 +229,10 @@ class Practice:
             walk.close_map(d)
             time.sleep(0.3)
             img = d.screenshot()
+        now = time.monotonic()
         todo = [t for t in tasks.read_tasks(img) if t["state"] != "done" and tasks.supported(t["task"])
-                and failed.get((t["room"], t["task"]), 0) < TASK_TRIES and t["room"] in walk.ROOMS]
+                and failed.get((t["room"], t["task"]), 0) < TASK_TRIES and t["room"] in walk.ROOMS
+                and now >= tasks.WAIT_UNTIL.get((d.serial, t["task"]), 0.0)]   # Inspect Sample's 60 s
         if not todo:
             return False
         m = walk.open_map(d)
@@ -234,7 +256,8 @@ class Practice:
         tasks.LAST_FAIL.pop(d.serial, None)
         done = tasks.do_task(d, t["room"], keep_going=lambda: not self.stop.is_set()
                              and not walk.PAUSED.is_set() and ai_switch.enabled(d.index)
-                             and d.index not in self.jobs, spot=spots.get(t["room"]))
+                             and d.index not in self.jobs and not self.glance(d),
+                             spot=spots.get(t["room"]))
         walk.close_map(d)
         if done:
             self.note(f"{d.name}: did {t['room']}: {t['task']} in {time.monotonic() - t0:.1f}s")
@@ -253,10 +276,53 @@ class Practice:
                       f"(try {failed[key]}/{TASK_TRIES}) after {time.monotonic() - t0:.1f}s")
         return True
 
+    # --- bodies -----------------------------------------------------------------------------
+    def report_if_body(self, d: Device, img) -> bool:
+        """With the map closed: REPORT lit means a body in sight; press it (ghosts can't, and an
+        account you've taken over is yours to decide). True if it reported."""
+        if not options.get("report_bodies"):
+            return False
+        if d.index in self.dead or not ai_switch.enabled(d.index) or self.roles.get(d.index) != "crewmate":
+            return False
+        if walk.PAUSED.is_set() or not report_lit(img):
+            return False
+        with self.lock:
+            if time.monotonic() - self.reported_at < REPORT_QUIET_S:
+                return False                       # another bot just reported it
+            self.reported_at = time.monotonic()
+        walk.release(d)                             # not holding the joystick while reporting
+        d.tap(*REPORT_BUTTON)
+        self.note(f"{d.name}: found a body and reported it")
+        return True
+
+    def glance(self, d: Device) -> bool:
+        """During a walk (map open), every BODY_GLANCE_S: close the map, look for a lit REPORT,
+        open the map again. True if it reported (the walk should stop). Without the map open
+        (the walk has ended) it just looks."""
+        now = time.monotonic()
+        if now - self.last_glance.get(d.index, 0.0) < BODY_GLANCE_S or not options.get("report_bodies"):
+            return False                           # (switched off: no glances, no time lost)
+        self.last_glance[d.index] = now
+        img = d.screenshot()
+        was_open = walk.map_is_open(img)
+        if was_open:
+            walk.close_map(d)
+            img = d.screenshot()
+        if self.report_if_body(d, img):
+            return True
+        if was_open:
+            walk.open_map(d)
+        return False
+
     def pause(self, d: Device, seconds: float) -> None:
         """Stand still for a while, but leave at once for a sabotage job or a meeting."""
         end = time.monotonic() + seconds
+        next_look = 0.0
         while time.monotonic() < end and not self.stop.is_set() and d.index not in self.jobs                 and not walk.PAUSED.is_set():
+            if time.monotonic() >= next_look:            # someone may be killed in sight meanwhile
+                next_look = time.monotonic() + 1.0
+                if self.report_if_body(d, d.screenshot()):
+                    return
             time.sleep(0.2)
 
     @staticmethod
